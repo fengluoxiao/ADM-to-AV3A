@@ -124,6 +124,7 @@ def presentation(path, raw_samples, entries_allowed=(b'ec-3',)):
         mdhd = one(mdia, b'mdhd')
         p = mdhd[2]
         media_scale = struct.unpack_from('>I', data, p + (20 if data[p] == 1 else 12))[0]
+        media_duration = struct.unpack_from('>Q' if data[p] == 1 else '>I', data, p + (24 if data[p] == 1 else 16))[0]
         if media_scale != 48000:
             raise ValueError('当前 M4A 对象导入要求媒体时间基为 48000。')
         edts = one(track, b'edts')
@@ -141,6 +142,19 @@ def presentation(path, raw_samples, entries_allowed=(b'ec-3',)):
             if start < 0 or (rate, fraction) != (1, 0) or not movie_scale:
                 raise ValueError('暂不支持 MP4 空白或变速 edit list。')
             length = round(duration * 48000 / movie_scale)
+            if duration == 0 and 0 <= start < min(media_duration, raw_samples):
+                # Some downloaded MPEG-H files contain a zero-duration edit
+                # despite a valid media duration and a complete sample table.
+                stbl = one(one(mdia, b'minf'), b'stbl')
+                stts = one(stbl, b'stts')
+                if stts and stts[3] - stts[2] >= 8:
+                    entries = struct.unpack_from('>I', data, stts[2] + 4)[0]
+                    if stts[3] - stts[2] == 8 + entries * 8:
+                        actual_duration = sum(a * b for a, b in struct.iter_unpack('>II', data[stts[2] + 8:stts[3]]))
+                        if actual_duration == media_duration == raw_samples:
+                            length = raw_samples - start
+                            result['zero_duration_edit_recovered'] = True
+                            result['edit_recovery_policy'] = 'preserve media start; mdhd, stts and decoded PCM agree on end'
             if length <= 0 or start >= raw_samples:
                 raise ValueError('MP4 edit list 没有与实际音轨重叠的有效区间。')
             # Movie ticks can round the duration beyond the last media sample.
@@ -168,7 +182,10 @@ def inspect_input(input_path, metadata=None, cavern=None, cancel_file=None, emit
         emit(type='progress', phase='inspect', progress=0,
              message=f"MP4 时长已对齐实际音轨末尾（未读取超出的 {timing['unavailable_tail_samples']} 个采样）。")
     info.update(samples=timing['samples'], seconds=timing['samples'] / 48000, presentation=timing)
-    if codec == 'ac4':
+    if codec == 'eac3':
+        info.update(encoder_capacity=128, fits_encoder=info['channels'] <= 128,
+                    bitrate=bitrate * 1000, output_codec=codec, coded_object_slots=15)
+    elif codec == 'ac4':
         from .ac4 import CAPACITY, NATIVE_CAPACITY
         capacity = NATIVE_CAPACITY if ac4_native else CAPACITY
         info.update(encoder_capacity=capacity, fits_encoder=info['channels'] <= capacity, bitrate=bitrate * 1000, output_codec=codec)
@@ -215,9 +232,9 @@ def convert_input(input_path, output_path, metadata=None, cavern=None, emit=lamb
     if not is_compressed(input_path):
         return convert(input_path, output_path, metadata, emit=emit, **kwargs)
     output = Path(output_path).resolve()
-    allowed = {'.m4a', '.mp4'} if kwargs.get('codec') == 'ac4' else {'.m4a'}
+    allowed = {'.m4a', '.mp4'} if kwargs.get('codec') in ('ac4', 'eac3') else {'.m4a'}
     if output == Path(input_path).resolve() or output.suffix.lower() not in allowed:
-        raise ValueError('输出必须使用受支持的新路径（AC-4：.mp4 / .m4a；Vivid：.m4a），不能覆盖输入。')
+        raise ValueError('输出必须使用受支持的新路径（AC-4 / E-AC-3：.mp4 / .m4a；Vivid：.m4a），不能覆盖输入。')
     if output.exists() or output.with_suffix('.conversion.json').exists():
         raise ValueError('输出或报告文件已存在，请选择新文件名。')
     with tempfile.TemporaryDirectory(prefix='av3s-cavern-') as temp:

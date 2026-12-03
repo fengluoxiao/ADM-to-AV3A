@@ -149,7 +149,10 @@ def inspect_input(input_path, metadata=None, mpegh=None, cancel_file=None, emit=
         raise ValueError('360RA 使用 MPEG-H 解码得到的空间元数据，请清空外置元数据字段。')
     with tempfile.TemporaryDirectory(prefix='av3s-mpegh-') as temp:
         info = run(input_path, temp, mpegh, cancel_file, emit)
-        if codec == 'ac4':
+        if codec == 'eac3':
+            info.update(encoder_capacity=128, fits_encoder=True, bitrate=bitrate * 1000,
+                        output_codec=codec, coded_object_slots=15)
+        elif codec == 'ac4':
             from .ac4 import CAPACITY, NATIVE_CAPACITY
             capacity = NATIVE_CAPACITY if ac4_native else CAPACITY
             info.update(encoder_capacity=capacity, fits_encoder=info['channels'] <= capacity, bitrate=bitrate * 1000, output_codec=codec)
@@ -198,7 +201,8 @@ def decode(input_path, work, metadata=None, start=0, duration=None, mpegh=None,
                 continue
             objects = mapped(points, ids, info['radius_normalization'])
             if objects != previous:
-                dst.write(json.dumps(dict(sample=max(0, sample - raw_start), objects=objects), ensure_ascii=False) + '\n')
+                dst.write(json.dumps(dict(sample=max(0, sample - raw_start), objects=objects,
+                                          coordinate_system='mpeg_h_unit_sphere'), ensure_ascii=False) + '\n')
                 previous = objects
     emit(type='progress', phase='decode', progress=30,
          message='360RA 对象已导出；球坐标／扩散范围映射存在近似，原始 OAM 将另外保存。')
@@ -221,9 +225,9 @@ def decode(input_path, work, metadata=None, start=0, duration=None, mpegh=None,
 
 def convert_input(input_path, output_path, metadata=None, mpegh=None, emit=lambda **_: None, **kwargs):
     output = Path(output_path).resolve()
-    allowed = {'.m4a', '.mp4'} if kwargs.get('codec') == 'ac4' else {'.m4a'}
+    allowed = {'.m4a', '.mp4'} if kwargs.get('codec') in ('ac4', 'eac3') else {'.m4a'}
     if output == Path(input_path).resolve() or output.suffix.lower() not in allowed:
-        raise ValueError('输出必须使用受支持的新路径（AC-4：.mp4 / .m4a；Vivid：.m4a），不能覆盖输入。')
+        raise ValueError('输出必须使用受支持的新路径（AC-4 / E-AC-3：.mp4 / .m4a；Vivid：.m4a），不能覆盖输入。')
     if output.exists() or output.with_suffix('.conversion.json').exists():
         raise ValueError('输出或报告文件已存在，请选择新文件名。')
     with tempfile.TemporaryDirectory(prefix='av3s-mpegh-') as temp:

@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
     private string? completedOutput;
     private Process? worker;
     private bool busy;
+    private int bitrateFormat = -1;
 
     public MainWindow()
     {
@@ -39,11 +40,16 @@ public sealed partial class MainWindow : Window
         if (!File.Exists(EncoderBox.Text)) EncoderBox.Text = Path.Combine(home, "tools", "avs3Encoder.exe");
         Ac4EncoderBox.Text = Path.Combine(home, ".tools", "iclforge-bin", "Ac4Encode.exe");
         if (!File.Exists(Ac4EncoderBox.Text)) Ac4EncoderBox.Text = Path.Combine(home, "tools", "iclforge", "Ac4Encode.exe");
+        JocEncoderBox.Text = Path.Combine(home, ".tools", "jocforge-bin", "jocforge.exe");
+        if (!File.Exists(JocEncoderBox.Text)) JocEncoderBox.Text = Path.Combine(home, "tools", "jocforge", "jocforge.exe");
         UpdateFormat();
         Closed += (_, _) => { SignalCancel(); try { if (worker is { HasExited: false }) worker.Kill(true); } catch { } };
     }
 
     private bool IsAc4 => FormatBox.SelectedIndex == 1;
+    private bool IsEac3 => FormatBox.SelectedIndex == 2;
+    private string CodecName => IsEac3 ? "eac3" : IsAc4 ? "ac4" : "av3a";
+    private string OutputSuffix => IsEac3 ? " (E-AC-3 JOC).mp4" : IsAc4 ? " (AC-4 A-JOC).mp4" : " (Audio Vivid).m4a";
     private bool NativeAc4 => Ac4NativeBox.IsChecked == true;
     private void Ac4ModeChanged(object sender, RoutedEventArgs e) { if (FormatFooter != null) UpdateFormat(); }
     private void FormatChanged(object sender, SelectionChangedEventArgs e)
@@ -53,22 +59,34 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateFormat()
     {
-        BitrateBox.Visibility = IsAc4 ? Visibility.Visible : Visibility.Collapsed;
+        BitrateBox.Visibility = IsAc4 || IsEac3 ? Visibility.Visible : Visibility.Collapsed;
+        BitrateBox.Header = IsEac3 ? "E-AC-3 JOC 总码率" : "AC-4 总码率";
+        if (bitrateFormat != FormatBox.SelectedIndex)
+        {
+            BitrateBox.Items.Clear();
+            foreach (int rate in IsEac3 ? new[] { 384, 448, 576, 640, 768, 1024 } : new[] { 256, 448, 768, 1500 })
+                BitrateBox.Items.Add(new ComboBoxItem { Content = $"{rate} kbps", Tag = rate.ToString(CultureInfo.InvariantCulture) });
+            BitrateBox.SelectedIndex = IsEac3 ? 4 : 2;
+            bitrateFormat = FormatBox.SelectedIndex;
+        }
         Ac4NativeBox.Visibility = IsAc4 ? Visibility.Visible : Visibility.Collapsed;
-        FormatBadge.Text = IsAc4 ? "AC-4 A-JOC · MP4" : "AUDIO VIVID · M4A";
-        OutputBox.PlaceholderText = IsAc4 ? "输出 .mp4 文件（也支持 .m4a）" : "输出 .m4a 文件";
+        ReductionBox.Visibility = IsEac3 ? Visibility.Collapsed : Visibility.Visible;
+        ReductionHelp.Text = IsEac3 ? "原生 JOC 将源场景有损编码为 15 个重建载体；负高度投影到水平层，原始空间信息和处理报告另存。"
+            : "LFE 单独保留；聚类会合并声床与对象，近似位置并调整混合增益。原始 ADM、误差与逐帧映射会另存。";
+        FormatBadge.Text = IsEac3 ? "E-AC-3 JOC · MP4" : IsAc4 ? "AC-4 A-JOC · MP4" : "AUDIO VIVID · M4A";
+        OutputBox.PlaceholderText = IsAc4 || IsEac3 ? "输出 .mp4 文件（也支持 .m4a，同一封装）" : "输出 .m4a 文件";
         ReductionLabel.Text = IsAc4
             ? $"允许 JOCForge 聚类：超出 {(NativeAc4 ? 64 : 20)} 路时，非 LFE 声床＋对象缩减为最多 {(NativeAc4 ? 63 : 19)} 个对象"
             : "允许 JOCForge 聚类：超出 16 路时，非 LFE 声床＋对象缩减为最多 15 个对象";
-        FormatDetails.Text = IsAc4
+        FormatDetails.Text = IsEac3 ? "E-AC-3 JOC：48 kHz，原生 5.1 兼容核心＋15 个 JOC 编码载体。源声床映射为固定位置对象，LFE 单独保留；360RA 使用 BS.2127 坐标转换。MP4 / M4A 共用相同 ISO 封装。" : IsAc4
             ? (NativeAc4 ? "AC-4 原生模式：最多 64 路。SDA 当前无法解码超过 20 路全频重建信号或原生声床；需要在 SDA 播放时请取消此选项。" : "AC-4 A-JOC 兼容模式：合计最多 20 路；LFE 独立，其他声床转为固定位置对象（位置近似）。对象声音由下混信号有损重建。")
             : "读取最多 128 路 ADM，支持 Logic Pro 声床与位置自动化。Audio Vivid 最多 16 路，支持 2.0、5.1、7.1.2 声床＋对象。";
-        FormatFooter.Text = IsAc4 ? "48 kHz  /  AC-4 A-JOC  /  Float32 输入" : "48 kHz  /  LC  /  96 kbps 每载体";
+        FormatFooter.Text = IsEac3 ? "48 kHz  /  E-AC-3 JOC  /  原生 5.1" : IsAc4 ? "48 kHz  /  AC-4 A-JOC  /  Float32 输入" : "48 kHz  /  LC  /  96 kbps 每载体";
         if (!string.IsNullOrWhiteSpace(OutputBox.Text))
         {
-            if (IsAc4) OutputBox.Text = OutputBox.Text.Replace(" (Audio Vivid).m4a", " (AC-4 A-JOC).mp4");
-            else OutputBox.Text = OutputBox.Text.Replace(" (AC-4 A-JOC).mp4", " (Audio Vivid).m4a")
-                                               .Replace(" (AC-4 A-JOC).m4a", " (Audio Vivid).m4a");
+            foreach (string suffix in new[] { " (Audio Vivid).m4a", " (AC-4 A-JOC).mp4", " (AC-4 A-JOC).m4a", " (E-AC-3 JOC).mp4", " (E-AC-3 JOC).m4a" })
+                if (OutputBox.Text.EndsWith(suffix, StringComparison.Ordinal))
+                { OutputBox.Text = OutputBox.Text[..^suffix.Length] + OutputSuffix; break; }
         }
         SummaryText.Text = "输出格式已更新，请检查输入。";
         Notice.IsOpen = IsAc4 && NativeAc4;
@@ -107,7 +125,7 @@ public sealed partial class MainWindow : Window
         if (await Pick(".wav", ".bw64", ".rf64", ".m4a", ".mp4", ".eac3", ".ec3", ".mhas", ".mha", ".mhm") is string path)
         {
             InputBox.Text = path;
-            OutputBox.Text = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + (IsAc4 ? " (AC-4 A-JOC).mp4" : " (Audio Vivid).m4a"));
+            OutputBox.Text = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + OutputSuffix);
             string sidecar = Path.ChangeExtension(path, ".scene.jsonl");
             bool compressed = new[] { ".m4a", ".mp4", ".eac3", ".ec3", ".mhas", ".mha", ".mhm" }.Contains(Path.GetExtension(path).ToLowerInvariant());
             MetadataBox.Text = !compressed && File.Exists(sidecar) ? sidecar : "";
@@ -125,7 +143,7 @@ public sealed partial class MainWindow : Window
         if (folder != null)
         {
             string name = Path.GetFileName(OutputBox.Text);
-            OutputBox.Text = Path.Combine(folder.Path, string.IsNullOrWhiteSpace(name) ? (IsAc4 ? "AC-4 A-JOC.mp4" : "Audio Vivid.m4a") : name);
+            OutputBox.Text = Path.Combine(folder.Path, string.IsNullOrWhiteSpace(name) ? "output" + OutputSuffix : name);
         }
     }
     private void InputChanged(object sender, TextChangedEventArgs e)
@@ -150,8 +168,8 @@ public sealed partial class MainWindow : Window
 
     private void AddCodecArguments(List<string> args)
     {
-        args.AddRange(new[] { "--codec", IsAc4 ? "ac4" : "av3a" });
-        if (IsAc4 && BitrateBox.SelectedItem is ComboBoxItem item)
+        args.AddRange(new[] { "--codec", CodecName });
+        if ((IsAc4 || IsEac3) && BitrateBox.SelectedItem is ComboBoxItem item)
             args.AddRange(new[] { "--bitrate", item.Tag.ToString()! });
         if (IsAc4 && NativeAc4) args.Add("--ac4-native");
     }
@@ -199,9 +217,10 @@ public sealed partial class MainWindow : Window
             args.AddRange(new[] { "--output", Path.GetFullPath(OutputBox.Text), "--encoder", EncoderBox.Text });
             AddCodecArguments(args);
             if (IsAc4) args.AddRange(new[] { "--ac4-encoder", Ac4EncoderBox.Text });
+            if (IsEac3) args.AddRange(new[] { "--joc-encoder", JocEncoderBox.Text });
             AddRangeArguments(args);
             if (!string.IsNullOrWhiteSpace(TagsBox.Text)) args.AddRange(new[] { "--tags", Path.GetFullPath(TagsBox.Text) });
-            if (ReductionBox.IsChecked == true) args.Add("--spatial-reduction");
+            if (!IsEac3 && ReductionBox.IsChecked == true) args.Add("--spatial-reduction");
             await Run(args, true);
         }
         catch (Exception ex) { ShowError(ex.Message); }
@@ -258,11 +277,11 @@ public sealed partial class MainWindow : Window
                         bool fits = ev.GetProperty("fits_encoder").GetBoolean();
                         int capacity = ev.GetProperty("encoder_capacity").GetInt32();
                         string layout = ev.GetProperty("bed_layout").GetString() ?? "无";
-                        SummaryText.Text = $"{ev.GetProperty("objects").GetInt32()} 个独立对象 · {bed} 路声床（{layout}）\n{channels} 路 PCM 轨道 · 48 kHz\n{ev.GetProperty("seconds").GetDouble():F2} 秒 · {ev.GetProperty("metadata_updates").GetInt32()} 个空间更新时间\n" +
+                        SummaryText.Text = $"{ev.GetProperty("objects").GetInt32()} 路源对象信号 · {bed} 路声床（{layout}）\n{channels} 路 PCM 轨道 · 48 kHz\n{ev.GetProperty("seconds").GetDouble():F2} 秒 · {ev.GetProperty("metadata_updates").GetInt32()} 个空间更新时间\n" +
                             (fits ? $"{ev.GetProperty("bitrate").GetInt32() / 1000} kbps 总码率" : $"超过当前 {capacity} 路编码容量");
                         if (ev.TryGetProperty("decoder", out var decoder))
                             SummaryText.Text += decoder.GetString() == "Ittiam/libmpegh"
-                                ? "\n360RA → MPEG-H 对象解码；位置与尺寸映射存在近似，原始 OAM 另存。"
+                                ? "\n360RA → MPEG-H 空间信号；固定布局馈送不代表原始创作对象，原始 OAM 另存。"
                                 : "\nAtmos JOC → Cavern 对象解码；转换时自动读取空间元数据和源标签。";
                         StatusText.Text = fits ? "输入检查通过" : "输入已读取；轨道数超过编码容量";
                         if (!fits)
@@ -303,6 +322,8 @@ public sealed partial class MainWindow : Window
                             if (ev.TryGetProperty("sda_structure_compatible", out var compatible) && !compatible.GetBoolean())
                                 Notice.Message += " 此输出的对象数量或声床结构超出 SDA 当前支持范围；请用兼容模式重新转换。";
                         }
+                        if (ev.TryGetProperty("output_codec", out var jocCodec) && jocCodec.GetString() == "eac3")
+                            Notice.Message += " 已使用原生 5.1 JOC 编码及统一 ISO 封装；负高度折叠、增益和源标签保留详情见报告。";
                         Notice.IsOpen = true;
                         terminalEvent = true;
                     }

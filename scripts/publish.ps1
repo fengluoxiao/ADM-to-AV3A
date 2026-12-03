@@ -17,9 +17,10 @@ try {
         & "$PSScriptRoot/build-mpegh.ps1"
     }
     & "$PSScriptRoot/build-iclforge.ps1"
+    & "$PSScriptRoot/setup-jocforge.ps1"
     Checked { & .venv/Scripts/python.exe scripts/package-ac4-source.py }
     # A fresh versioned staging folder prevents stale DLLs or overwritten builds.
-    $stage = Join-Path $root ('dist/ADM-to-AV3A-v0.5.3-win-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $stage = Join-Path $root ('dist/ADM-to-AV3A-v0.6.0-win-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Force $stage | Out-Null
     Checked { & $DotNet publish src/AdmToAv3s/AdmToAv3s.csproj -c Release -p:Platform=x64 -o $stage }
     # WinUI's C++ DLLs need the app-local VC runtime on a clean Windows install.
@@ -40,6 +41,7 @@ try {
     Copy-Item -Recurse .tools/mpegh "$stage/tools/mpegh"
     New-Item -ItemType Directory -Force "$stage/tools/iclforge" | Out-Null
     Copy-Item .tools/iclforge-bin/Ac4Encode.exe,.tools/iclforge-bin/COPYING.txt,.tools/iclforge-bin/build.json "$stage/tools/iclforge"
+    Copy-Item -Recurse .tools/jocforge-bin "$stage/tools/jocforge"
     New-Item -ItemType Directory -Force "$stage/sources" | Out-Null
     Copy-Item .tools/iclforge-bin/ICLForge-corresponding-source.zip "$stage/sources"
     Copy-Item README.md,LICENSE,THIRD_PARTY_NOTICES.md $stage
@@ -57,6 +59,7 @@ try {
     Checked { & "$stage/runtime/python.exe" examples/make_demo.py $smoke }
     Checked { & "$stage/runtime/python.exe" -m av3s.cli convert --input "$smoke/moving.wav" --metadata "$smoke/moving.scene.jsonl" --output "$smoke/result.m4a" --encoder "$stage/tools/avs3Encoder.exe" --duration 0.1 }
     Checked { & "$stage/runtime/python.exe" -m av3s.cli convert --input "$smoke/moving.wav" --metadata "$smoke/moving.scene.jsonl" --output "$smoke/ac4.mp4" --codec ac4 --ac4-encoder "$stage/tools/iclforge/Ac4Encode.exe" --duration 0.1 }
+    Checked { & "$stage/runtime/python.exe" -m av3s.cli convert --input "$smoke/moving.wav" --metadata "$smoke/moving.scene.jsonl" --output "$smoke/joc.m4a" --codec eac3 --joc-encoder "$stage/tools/jocforge/jocforge.exe" --duration 0.1 }
     $archive = "$stage.zip"
     Compress-Archive -Path "$stage/*" -DestinationPath $archive
     Write-Host "Portable build: $stage"

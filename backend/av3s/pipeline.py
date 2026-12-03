@@ -22,29 +22,33 @@ class Cancelled(Exception):
 
 def inspect(input_path, metadata=None, codec="av3a", bitrate=768, ac4_native=False):
     wave = Wave.open(input_path)
-    scene = load_scene(wave, metadata)
-    if codec not in ("av3a", "ac4"):
+    scene = load_scene(wave, metadata, adm_room=(codec == 'eac3'))
+    if codec not in ("av3a", "ac4", "eac3"):
         raise ValueError("不支持的输出编码格式。")
     layout = bed_layout(scene)
     from .ac4 import CAPACITY, NATIVE_CAPACITY
-    capacity = (NATIVE_CAPACITY if ac4_native else CAPACITY) if codec == "ac4" else 16
+    capacity = 128 if codec == 'eac3' else (NATIVE_CAPACITY if ac4_native else CAPACITY) if codec == "ac4" else 16
     return wave, scene, dict(channels=wave.channels, objects=scene.objects, lfe=scene.lfe,
                              bed_channels=len(scene.bed), bed_speakers=scene.bed,
                              encoder_capacity=capacity, fits_encoder=wave.channels <= capacity, output_codec=codec,
                              bed_layout=layout[1] if layout else ('LFE' if scene.lfe is not None else None),
                              rate=wave.rate, samples=wave.samples, seconds=wave.samples / wave.rate,
                              metadata_updates=len(scene.times), names=scene.names,
-                             mode='AC-4 A-JOC' if codec == 'ac4' else 'Mixed / ObjectsOnly',
-                             bitrate=bitrate * 1000 if codec == 'ac4' else wave.channels * 96000)
+                             mode='E-AC-3 JOC' if codec == 'eac3' else 'AC-4 A-JOC' if codec == 'ac4' else 'Mixed / ObjectsOnly',
+                             bitrate=bitrate * 1000 if codec in ('ac4', 'eac3') else wave.channels * 96000)
 
 
 def convert(input_path, output_path, metadata=None, tags=None, encoder=None, start=0,
             duration=None, cancel_file=None, spatial_reduction=False, source_context=None, emit=lambda **_: None,
-            codec="av3a", bitrate=768, ac4_encoder=None, ac4_native=False):
+            codec="av3a", bitrate=768, ac4_encoder=None, ac4_native=False, joc_encoder=None):
     wave, scene, info = inspect(input_path, metadata, codec, bitrate, ac4_native)
     capacity = info["encoder_capacity"]
     if codec == "ac4" and (type(bitrate) is not int or not 128 <= bitrate <= 1500):
         raise ValueError("AC-4 码率必须为 128–1500 kbps 的整数。")
+    if codec == 'eac3':
+        from .joc import RATES
+        if type(bitrate) is not int or bitrate not in RATES:
+            raise ValueError('E-AC-3 JOC 码率必须为 384、448、576、640、768 或 1024 kbps。')
     if wave.channels > capacity and not spatial_reduction:
         raise ValueError(f'已读取 {wave.channels} 路音频：{len(scene.bed)} 路声床＋{scene.objects} 路对象。'
                          f'当前输出编码器最多支持 {capacity} 路；'
@@ -55,9 +59,9 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
         protected.append(Path(source_context['input']).resolve())
     if output in protected:
         raise ValueError('输出路径不能覆盖输入文件。')
-    allowed = {'.m4a', '.mp4'} if codec == 'ac4' else {'.m4a'}
+    allowed = {'.m4a', '.mp4'} if codec in ('ac4', 'eac3') else {'.m4a'}
     if output.suffix.lower() not in allowed:
-        raise ValueError('AC-4 输出扩展名必须是 .mp4 或 .m4a。' if codec == 'ac4' else '输出扩展名必须是 .m4a。')
+        raise ValueError('AC-4 / E-AC-3 JOC 输出扩展名必须是 .mp4 或 .m4a。' if codec in ('ac4', 'eac3') else '输出扩展名必须是 .m4a。')
     report_path = output.with_suffix('.conversion.json')
     if output.exists() or report_path.exists():
         raise ValueError('输出或报告文件已存在，请选择新文件名。')
@@ -69,7 +73,10 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
     samples = wave.samples - first if duration is None else min(wave.samples - first, round(duration * wave.rate))
     if first >= wave.samples or samples <= 0:
         raise ValueError('转换区间超出 WAV。')
-    if codec == "ac4":
+    if codec == 'eac3':
+        from .joc import encoder_path
+        encoder = encoder_path(joc_encoder)
+    elif codec == "ac4":
         from .ac4 import encoder_path
         encoder = encoder_path(ac4_encoder)
     else:
@@ -140,7 +147,11 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
                                          gains='target gains after source ADM gain; interpolate prior-to-current over transition_crossfade_samples; then apply uniform_gain')
         channels = scene.channels
         details = {}
-        if codec == 'ac4':
+        if codec == 'eac3':
+            from .joc import encode
+            staged, validation, details = encode(wave, scene, read_pcm, first, samples, work,
+                                                 encoder, bitrate, udta, check, emit)
+        elif codec == 'ac4':
             from .ac4 import encode
             staged, validation, details = encode(wave, scene, read_pcm, first, samples, work,
                                                  encoder, bitrate, udta, check, emit, compatible=not ac4_native)
@@ -275,7 +286,7 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
         finally:
             partial.unlink(missing_ok=True)
         emit(type='complete', progress=100, message='转换完成', output=str(output), report=str(report_path),
-             spatial_reduction=bool(reduction), encoded_objects=scene.objects, output_codec=codec,
-             experimental=(codec == 'ac4'),
-             bed_channels=len(scene.bed), **validation)
+             spatial_reduction=bool(reduction), encoded_objects=report['encoded_objects'], output_codec=codec,
+             experimental=(codec in ('ac4', 'eac3')),
+             bed_channels=report['bed_channels_preserved'], **validation)
         return report

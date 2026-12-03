@@ -16,7 +16,9 @@ jobs:
         run: ./scripts/bootstrap.ps1
       - name: Test parser, metadata, cancellation and native conversion
         shell: pwsh
-        run: ./.venv/Scripts/python.exe -m unittest discover -s tests -v
+        run: |
+          ./scripts/setup-jocforge.ps1
+          ./.venv/Scripts/python.exe -m unittest discover -s tests -v
       - name: Publish WinUI 3 and verify application resources
         shell: pwsh
         run: |

@@ -41,6 +41,7 @@ class Scene:
     evaluator: Callable | None = None
     bed: dict = field(default_factory=dict)
     gain_evaluator: Callable | None = None
+    coordinate_system: str = 'adm'
 
     def at(self, sample):
         if self.evaluator:
@@ -71,11 +72,18 @@ class Scene:
 
 def load_jsonl(path, wave):
     times, frames, lfe, names = [], [], None, []
+    coordinate_system = None
+    declared_coordinates = False
     with Path(path).open(encoding='utf-8-sig') as f:
         for line_no, line in enumerate(f, 1):
             if not line.strip():
                 continue
             d = json.loads(line)
+            declared_coordinates |= 'coordinate_system' in d
+            coordinates = d.get('coordinate_system', coordinate_system or 'adm')
+            if coordinates not in ('adm', 'mpeg_h_unit_sphere') or (coordinate_system and coordinate_system != coordinates):
+                raise ValueError('JSONL 坐标系统无效或随时间改变。')
+            coordinate_system = coordinates
             sample = d['sample']
             if type(sample) is not int or sample < 0 or (times and sample <= times[-1]):
                 raise ValueError(f'第 {line_no} 行 sample 必须是递增的非负整数。')
@@ -97,7 +105,19 @@ def load_jsonl(path, wave):
             frames.append([Point.parse(o) for o in objects])
     if not times or times[0] != 0:
         raise ValueError('空间元数据必须从 sample=0 开始。')
-    return Scene(times, frames, lfe, names, str(path), bed={lfe: 'LFE'} if lfe is not None else {})
+    if not declared_coordinates:
+        # Compatibility with MPEG-H object exports created before the JSONL
+        # coordinate marker was introduced. Only a matching export receipt
+        # identifies the older sphere coordinates; generic JSONL stays ADM.
+        receipt = wave.path.with_suffix('.export.json')
+        if receipt.is_file() and receipt.stat().st_size < 1024 * 1024:
+            report = json.loads(receipt.read_text(encoding='utf-8-sig'))
+            source = report.get('source', {})
+            if (report.get('importer') == 'mpegh' and source.get('decoder') == 'Ittiam/libmpegh'
+                    and source.get('channels') == wave.channels and report.get('samples') == wave.samples):
+                coordinate_system = 'mpeg_h_unit_sphere'
+    return Scene(times, frames, lfe, names, str(path), bed={lfe: 'LFE'} if lfe is not None else {},
+                 coordinate_system=coordinate_system or 'adm')
 
 
 def text(e, name, default=''):
@@ -115,7 +135,7 @@ def time_samples(t, rate):
     return round((int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])) * rate)
 
 
-def load_adm(raw, wave, source):
+def load_adm(raw, wave, source, adm_room=False):
     root = ET.fromstring(raw)
     for e in root.iter():
         e.tag = e.tag.rsplit('}', 1)[-1]
@@ -214,9 +234,13 @@ def load_adm(raw, wave, source):
             else:
                 if not {'azimuth', 'elevation'} <= pos.keys():
                     raise ValueError('球坐标对象需要 azimuth、elevation。')
-                az, el = math.radians(pos['azimuth']), math.radians(pos['elevation'])
                 d = pos.get('distance', 1)
-                xyz = (-math.sin(az) * math.cos(el) * d, math.cos(az) * math.cos(el) * d, math.sin(el) * d)
+                if adm_room:
+                    from .coordinates import adm_cartesian
+                    xyz = adm_cartesian(pos['azimuth'], pos['elevation'], d)
+                else:
+                    az, el = math.radians(pos['azimuth']), math.radians(pos['elevation'])
+                    xyz = (-math.sin(az) * math.cos(el) * d, math.cos(az) * math.cos(el) * d, math.sin(el) * d)
             gain_node = block.find('gain')
             gain = float(text(block, 'gain', '1'))
             if gain_node is not None and gain_node.get('gainUnit', 'linear') == 'dB':
@@ -312,12 +336,12 @@ def load_adm(raw, wave, source):
     return Scene(times, [], lfe, names, source, evaluate, bed, gains)
 
 
-def load_scene(wave, path=None):
+def load_scene(wave, path=None, adm_room=False):
     if path and Path(path).suffix.lower() == '.jsonl':
         scene = load_jsonl(path, wave)
     else:
         raw = Path(path).read_bytes() if path else wave.chunks.get(b'axml')
         if not raw:
             raise ValueError('WAV 没有 axml；请选择单独的 ADM XML 或 scene.jsonl。')
-        scene = load_adm(raw.rstrip(b'\0'), wave, str(path or 'embedded axml'))
+        scene = load_adm(raw.rstrip(b'\0'), wave, str(path or 'embedded axml'), adm_room=adm_room)
     return scene

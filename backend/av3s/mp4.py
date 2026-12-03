@@ -122,31 +122,41 @@ def validate_stream(path, channels, count, check_cancel=lambda: None):
     return dict(frames=count, frame_size=frame_size, crc_failures=0, elementary_sha256=digest.hexdigest())
 
 
-def mux(stream, output, channels, count, samples, udta=b'', *, ac4=None):
+def mux(stream, output, channels, count, samples, udta=b'', *, ac4=None, eac3=None):
     frame_size, rate, delay = channels * 256, 48000, 1024
     bitrate, frame_samples = channels * 96000, 1024
     if ac4:
         delay, bitrate, frame_samples = ac4['delay'], ac4['bitrate'], 2048
         frame_size = 0
+    if eac3:
+        delay, bitrate, frame_samples = eac3['delay'], eac3['bitrate'], 1536
+        frame_size = 0
+    variable = ac4 or eac3
     if samples + delay > count * frame_samples or count * frame_samples >= 2 ** 32:
         raise ValueError('输出时长超过当前封装器范围。')
     identity = struct.pack('>9I', 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
     mvhd = full(b'mvhd', u32(0, 0, rate, samples, 0x10000) + struct.pack('>H', 0x100) + b'\0' * 10 + identity + b'\0' * 24 + u32(2))
     tkhd = full(b'tkhd', u32(0, 0, 1, 0, samples) + b'\0' * 8 + struct.pack('>hhhh', 0, 0, 0x100, 0) + identity + u32(0, 0), flags=3)
     mdhd = full(b'mdhd', u32(0, 0, rate, count * frame_samples) + struct.pack('>HH', 0x55c4, 0))
-    hdlr = full(b'hdlr', u32(0) + b'soun' + b'\0' * 12 + (b'AC-4 A-JOC\0' if ac4 else b'Audio Vivid\0'))
+    hdlr = full(b'hdlr', u32(0) + b'soun' + b'\0' * 12 +
+                (b'E-AC-3 JOC\0' if eac3 else b'AC-4 A-JOC\0' if ac4 else b'Audio Vivid\0'))
     dinf = box(b'dinf', full(b'dref', u32(1) + full(b'url ', flags=1)))
     dca3 = bytes([0x22, 0x21, channels << 1]) + struct.pack('>H', bitrate // 1000) + b'\x40'
-    entry = b'\0' * 6 + struct.pack('>H', 1) + b'\0' * 8 + struct.pack('>HHHHI', 2 if ac4 else channels, 16, 0, 0, rate << 16)
-    stsd = full(b'stsd', u32(1) + box(b'ac-4' if ac4 else b'av3a', entry +
-                box(b'dac4' if ac4 else b'dca3', ac4['dac4'] if ac4 else dca3) +
-                box(b'btrt', u32(max(ac4['sizes']) if ac4 else frame_size, bitrate, bitrate))))
+    entry_channels = 6 if eac3 else 2 if ac4 else channels
+    entry = b'\0' * 6 + struct.pack('>H', 1) + b'\0' * 8 + struct.pack('>HHHHI', entry_channels, 16, 0, 0, rate << 16)
+    codec = b'ec-3' if eac3 else b'ac-4' if ac4 else b'av3a'
+    config_kind = b'dec3' if eac3 else b'dac4' if ac4 else b'dca3'
+    config = eac3['dec3'] if eac3 else ac4['dac4'] if ac4 else dca3
+    stsd = full(b'stsd', u32(1) + box(codec, entry + box(config_kind, config) +
+                box(b'btrt', u32(max(variable['sizes']) if variable else frame_size, bitrate, bitrate))))
     edts = box(b'edts', full(b'elst', u32(1, samples, delay) + struct.pack('>hh', 1, 0)))
-    ftyp = box(b'ftyp', b'isom' + u32(512) + b'isomiso2mp41')
+    # The filename suffix never changes the container brand or codec entry.
+    # In particular, EC-3 in .m4a must retain the same ISO BMFF as .mp4.
+    ftyp = box(b'ftyp', b'isom' + u32(0 if eac3 else 512) + b'isomiso2mp41')
 
     def moov(offset):
         stbl = box(b'stbl', stsd + full(b'stts', u32(1, count, frame_samples)) + full(b'stsc', u32(1, 1, count, 1)) +
-                   full(b'stsz', u32(frame_size, count) + (u32(*ac4['sizes']) if ac4 else b'')) +
+                   full(b'stsz', u32(frame_size, count) + (u32(*variable['sizes']) if variable else b'')) +
                    (full(b'stss', u32(len(ac4['sync_samples']), *ac4['sync_samples'])) if ac4 else b'') +
                    full(b'co64', u32(1) + struct.pack('>Q', offset)))
         minf = box(b'minf', full(b'smhd', b'\0' * 4) + dinf + stbl)
@@ -165,4 +175,6 @@ def mux(stream, output, channels, count, samples, udta=b'', *, ac4=None):
             raise ValueError('M4A 数据偏移验证失败。')
         digest = hashlib.sha256(data).hexdigest()
     return dict(m4a_sha256=digest, edit_start_samples=delay, udta_copied=bool(udta),
-                **({'dac4': ac4['dac4'].hex(), 'sample_entry': 'ac-4'} if ac4 else {'dca3': dca3.hex()}))
+                container_brand='isom',
+                **({'dec3': eac3['dec3'].hex(), 'sample_entry': 'ec-3'} if eac3 else
+                   {'dac4': ac4['dac4'].hex(), 'sample_entry': 'ac-4'} if ac4 else {'dca3': dca3.hex()}))

@@ -1,8 +1,25 @@
 # ADM to AV3A
 
-**WinUI 3 + Python 的 Audio Vivid / AC-4 A-JOC 对象音频制作工具。**
+**WinUI 3 + Python 的 Audio Vivid / AC-4 A-JOC / E-AC-3 JOC 空间音频制作工具。**
 
-输入 Atmos M4A/MP4、MPEG-H 360RA、E-AC-3 JOC 裸流、ADM/BW64 母版或 WAV＋单独空间元数据，输出 Audio Vivid（`av3a`）的 `.m4a`，或实验性 AC-4 A-JOC（`ac-4`）的 `.mp4` / `.m4a`。超出所选模式容量时可显式启用 JOCForge 聚类，合并声音并近似位置及混合增益。AC-4 A-JOC 将对象声音下混后有损重建，不是每个对象独立编码或无损转换。
+输入 Atmos M4A/MP4、MPEG-H 360RA、E-AC-3 JOC 裸流、ADM/BW64 母版或 WAV＋单独空间元数据，输出 Audio Vivid（`av3a`）的 `.m4a`，或 AC-4 A-JOC（`ac-4`）/ E-AC-3 JOC（`ec-3`）的 `.mp4` / `.m4a`。超出所选模式容量时可显式启用 JOCForge 聚类，合并声音并近似位置及混合增益。AC-4 A-JOC 将对象声音下混后有损重建，不是每个对象独立编码或无损转换。
+
+## E-AC-3 JOC 输出（v0.6）
+
+在“输出格式”选择 **E-AC-3 JOC**，默认输出 `.mp4`；也接受 `.m4a`。两种后缀共用同一 ISO BMFF 封装器、`isom` 品牌和 `ec-3` / `dec3` 配置，不会因后缀重写 `M4A ` 品牌。相同输入、设置和标签会生成字节相同的 M4A / MP4；部分播放器仍会根据后缀选择不同的导入路径，推荐使用已验证能打开的 MP4。
+
+使用未修改的 [JOCForge 1.2.0](https://github.com/chyinan/JOCForge/releases/tag/v1.2.0) Windows 发布版，默认原生 5.1 / idx3、15 个 JOC 编码载体、768 kbps。可选 384 / 448 / 576 / 640 / 768 / 1024 kbps。这是有损对象重建：15 个编码载体不等于源声道数，也不代表恢复了原始创作对象。
+
+ADM / WAV＋JSONL、Atmos 和 360RA 均可经程序转换。读取最多 128 路源信号，非 LFE 声床按角色转为固定位置对象；源 LFE 单独送入编码器声床。适配器生成的 10 路基础声床用于编码器输入结构，不是额外的源音频。源增益写入 24-bit PCM，并保守预留全场景混音余量；报告记录统一增益、输入轨道和生成声床轨道。源尺寸参数未映射。
+
+360RA JSONL 标记其球面坐标系统；JOC 路径按 ITU-R BS.2127-0 第 10 节转换为 ADM 房间坐标。固定扬声器馈送保持固定位置，不能将其误称为原创作对象。负高度投影到水平层，位置每 1536 采样保持更新，存在下层折叠、时间及编码量化近似；原始 OAM 和输入空间元数据另存。导出 WAV 再编码时也保留坐标标记。旧的未标记 JSONL 会从匹配的 MPEG-H `.export.json` 自动恢复坐标类型；没有导出报告时可补充 `"coordinate_system":"mpeg_h_unit_sphere"`。普通 ADM / JSONL 默认按 ADM 坐标解释。
+
+封装前逐帧检查 E-AC-3 同步字、48 kHz / 5.1 配置、帧数和 CRC；写入 256 采样 priming edit，另加尾部输入余量以保留最后的源样本。歌曲、歌手、专辑、封面和歌词沿用统一标签保留流程。编码失败、取消或目标文件已存在时，不发布部分结果。独立软件解码通过不等于所有苹果设备或杜比功放均已实测；程序不会将设备验证状态写成成功。
+
+```powershell
+./scripts/setup-jocforge.ps1
+./.venv/Scripts/python.exe -m av3s.cli convert --input master.wav --output joc.mp4 --codec eac3 --bitrate 768
+```
 
 ## AC-4 A-JOC 输出（v0.5）
 
@@ -167,6 +184,6 @@ JSONL 每行示例（声道顺序必须与 WAV 完全一致；坐标 X 向右、
 ./scripts/publish.ps1
 ```
 
-打包脚本会生成 `dist/ADM-to-AV3A-v0.5.3-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试两个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
+打包脚本会生成 `dist/ADM-to-AV3A-v0.6.0-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 / JOC 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试三个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
 
 仓库不含私人音乐、之前转换的歌曲或外部编码器二进制。原始应用代码使用 MIT，JOCForge 移植核心使用 Apache-2.0，AC-4 原生适配器使用 GPL-3.0-or-later；外部组件各自的条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
