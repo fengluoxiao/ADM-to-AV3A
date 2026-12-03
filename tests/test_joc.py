@@ -167,6 +167,9 @@ class JocTests(unittest.TestCase):
         audio = Wave.open(self.wav)
         converted = load_scene(audio, adm_room=True).at(0)[0]
         np.testing.assert_allclose([converted.x, converted.y, converted.z], [-1, 1, 1], atol=1e-12)
+        from av3s.pipeline import inspect
+        ac4_point = inspect(self.wav, codec='ac4')[1].at(0)[0]
+        np.testing.assert_allclose([ac4_point.x, ac4_point.y, ac4_point.z], [-1, 1, 1], atol=1e-12)
         legacy = load_scene(audio).at(0)[0]
         self.assertAlmostEqual(legacy.z, .5)
 

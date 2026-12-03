@@ -81,8 +81,8 @@ public sealed partial class MainWindow : Window
             ? $"允许 JOCForge 聚类：超出 {(NativeAc4 ? 64 : 20)} 路时，非 LFE 声床＋对象缩减为最多 {(NativeAc4 ? 63 : 19)} 个对象"
             : "允许 JOCForge 聚类：超出 16 路时，非 LFE 声床＋对象缩减为最多 15 个对象";
         FormatDetails.Text = IsEac3 ? "E-AC-3 JOC：48 kHz，原生 5.1 兼容核心＋15 个 JOC 编码载体。源声床映射为固定位置对象，LFE 单独保留；360RA 使用 BS.2127 坐标转换。MP4 / M4A 共用相同 ISO 封装。" : IsAc4
-            ? (NativeAc4 ? "AC-4 原生模式：最多 64 路。SDA 当前无法解码超过 20 路全频重建信号或原生声床；需要在 SDA 播放时请取消此选项。" : "AC-4 A-JOC 兼容模式：合计最多 20 路；LFE 独立，其他声床转为固定位置对象（位置近似）。对象声音由下混信号有损重建。")
-            : "读取最多 128 路 ADM，支持 Logic Pro 声床与位置自动化。Audio Vivid 最多 16 路，支持 2.0、5.1、7.1.2 声床＋对象。";
+            ? (NativeAc4 ? "AC-4 原生模式：最多 64 路。SDA 当前无法解码超过 20 路全频重建信号或原生声床；需要在 SDA 播放时请取消此选项。" : "AC-4 A-JOC 兼容模式：合计最多 20 路；LFE 独立，其他声床转为固定位置对象（位置近似）。对象声音由下混信号有损重建。") + " 360RA 按 BS.2127 转为房间坐标，保留负高度；13 路布局按位置保留为 13 路对象。"
+            : "读取最多 128 路 ADM，支持 Logic Pro 声床与位置自动化。Audio Vivid 最多 16 路，支持 2.0、5.1、7.1.2 声床＋对象。360RA 保留球面方向及负高度，13 路布局按位置保留为 13 路对象。";
         FormatFooter.Text = IsEac3 ? "48 kHz  /  E-AC-3 JOC  /  原生 5.1" : IsAc4 ? "48 kHz  /  AC-4 A-JOC  /  Float32 输入" : "48 kHz  /  LC  /  96 kbps 每载体";
         if (!string.IsNullOrWhiteSpace(OutputBox.Text))
         {
@@ -288,7 +288,7 @@ public sealed partial class MainWindow : Window
                             (fits ? $"{ev.GetProperty("bitrate").GetInt32() / 1000} kbps 总码率" : $"超过当前 {capacity} 路编码容量");
                         if (ev.TryGetProperty("decoder", out var decoder))
                             SummaryText.Text += decoder.GetString() == "Ittiam/libmpegh"
-                                ? "\n360RA → MPEG-H 空间信号；固定布局馈送不代表原始创作对象。"
+                                ? "\n360RA → MPEG-H 空间信号；固定布局馈送不代表原始创作对象。" + (IsEac3 ? "球面 → ADM 房间坐标，负高度投影到水平层。" : IsAc4 ? "球面 → AC-4 房间坐标，保留负高度。" : "保留球面方向和负高度。")
                                 : "\nAtmos JOC → Cavern 对象解码；转换时自动读取空间元数据和源标签。";
                         StatusText.Text = fits ? "输入检查通过" : "输入已读取；轨道数超过编码容量";
                         if (!fits)
@@ -332,6 +332,8 @@ public sealed partial class MainWindow : Window
                         }
                         if (ev.TryGetProperty("output_codec", out var jocCodec) && jocCodec.GetString() == "eac3")
                             Notice.Message += " 已使用原生 5.1 JOC 编码及统一 ISO 封装；负高度投影到水平层，歌曲标签已保留。";
+                        if (ev.TryGetProperty("spatial_mapping", out _) && (!ev.TryGetProperty("output_codec", out var mappedCodec) || mappedCodec.GetString() != "eac3"))
+                            Notice.Message += " 360RA 布局已按目标坐标映射，负高度保留；下方听感取决于播放端布局。";
                         Notice.IsOpen = true;
                         terminalEvent = true;
                     }

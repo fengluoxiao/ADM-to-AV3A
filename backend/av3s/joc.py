@@ -66,11 +66,9 @@ def prepare_adm(wave, scene, read_pcm, first, samples, work, check, emit):
             else:
                 xyz = (point.x, point.y, point.z)
                 if scene.coordinate_system == 'mpeg_h_unit_sphere':
-                    from .coordinates import adm_cartesian
-                    radius = min(1., math.sqrt(sum(p * p for p in xyz)))
-                    azimuth = math.degrees(math.atan2(-point.x, point.y))
-                    elevation = math.degrees(math.asin(max(-1., min(1., point.z / radius)))) if radius else 0.
-                    xyz = adm_cartesian(azimuth, elevation, radius)
+                    from .coordinates import sphere_to_adm
+                    mapped = sphere_to_adm(point)
+                    xyz = (mapped.x, mapped.y, mapped.z)
             if xyz[2] < 0:
                 lower.add(i)
             position = (xyz[0], xyz[1], max(0., xyz[2]))

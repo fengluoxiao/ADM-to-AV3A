@@ -14,6 +14,7 @@ from .scene import load_scene
 from .metadata import static_metadata, frame_metadata, bed_layout
 from .mp4 import copy_tags, validate_stream, mux
 from .reduction import cluster
+from .coordinates import scene_for_codec, mpegh_target_mapping
 
 
 class Cancelled(Exception):
@@ -22,7 +23,9 @@ class Cancelled(Exception):
 
 def inspect(input_path, metadata=None, codec="av3a", bitrate=768, ac4_native=False):
     wave = Wave.open(input_path)
-    scene = load_scene(wave, metadata, adm_room=(codec == 'eac3'))
+    scene = load_scene(wave, metadata, adm_room=(codec in ('ac4', 'eac3')))
+    source_coordinates = scene.coordinate_system
+    scene = scene_for_codec(scene, codec)
     if codec not in ("av3a", "ac4", "eac3"):
         raise ValueError("不支持的输出编码格式。")
     layout = bed_layout(scene)
@@ -35,7 +38,9 @@ def inspect(input_path, metadata=None, codec="av3a", bitrate=768, ac4_native=Fal
                              rate=wave.rate, samples=wave.samples, seconds=wave.samples / wave.rate,
                              metadata_updates=len(scene.times), names=scene.names,
                              mode='E-AC-3 JOC' if codec == 'eac3' else 'AC-4 A-JOC' if codec == 'ac4' else 'Mixed / ObjectsOnly',
-                             bitrate=bitrate * 1000 if codec in ('ac4', 'eac3') else wave.channels * 96000)
+                             bitrate=bitrate * 1000 if codec in ('ac4', 'eac3') else wave.channels * 96000,
+                             **({'spatial_mapping': mpegh_target_mapping(codec)}
+                                if source_coordinates == 'mpeg_h_unit_sphere' else {}))
 
 
 def convert(input_path, output_path, metadata=None, tags=None, encoder=None, start=0,
@@ -254,6 +259,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
                       encoder_commit='b44b5321862385a06ad6c427de5791e18f16c16b',
                       validation=validation)
         report.update(output_codec=codec, **details)
+        if 'spatial_mapping' in info:
+            report['spatial_mapping'] = info['spatial_mapping']
         if source_context:
             report.update(input=source_context['input'], start_samples=source_context['presentation_start_samples'])
             report[source_context.get('importer', 'cavern') + '_import'] = source_context
@@ -294,5 +301,6 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
              **({'report': str(report_path)} if keep_sidecars else {}),
              spatial_reduction=bool(reduction), encoded_objects=report['encoded_objects'], output_codec=codec,
              experimental=(codec in ('ac4', 'eac3')),
+             **({'spatial_mapping': info['spatial_mapping']} if 'spatial_mapping' in info else {}),
              bed_channels=report['bed_channels_preserved'], **validation)
         return report

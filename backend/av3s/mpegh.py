@@ -13,6 +13,7 @@ import wave
 from .cavern import presentation, selection
 from .pipeline import Cancelled, convert
 from .mp4 import copy_tags
+from .coordinates import mpegh_target_mapping
 
 OPTION = 'mpegh'
 COMMIT = 'f7ff0ac78d4d83f0b853bf2dff2ef075c92724f8'
@@ -149,6 +150,7 @@ def inspect_input(input_path, metadata=None, mpegh=None, cancel_file=None, emit=
         raise ValueError('360RA 使用 MPEG-H 解码得到的空间元数据，请清空外置元数据字段。')
     with tempfile.TemporaryDirectory(prefix='av3s-mpegh-') as temp:
         info = run(input_path, temp, mpegh, cancel_file, emit)
+        info['target_spatial_mapping'] = mpegh_target_mapping(codec)
         if codec == 'eac3':
             info.update(encoder_capacity=128, fits_encoder=True, bitrate=bitrate * 1000,
                         output_codec=codec, coded_object_slots=15)
@@ -205,7 +207,7 @@ def decode(input_path, work, metadata=None, start=0, duration=None, mpegh=None,
                                           coordinate_system='mpeg_h_unit_sphere'), ensure_ascii=False) + '\n')
                 previous = objects
     emit(type='progress', phase='decode', progress=30,
-         message='360RA 对象已导出；球坐标／扩散范围映射存在近似，原始 OAM 将另外保存。')
+         message='360RA 空间信号已提取；按目标编码格式映射布局，扩散范围存在近似。')
     originals = [(work / 'oam.jsonl', '.source.mpegh.oam.jsonl'), (work / 'oam.bs', '.source.mpegh.oam.bs')]
     attachments = []
     for original, suffix in originals:
