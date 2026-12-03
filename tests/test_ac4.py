@@ -66,7 +66,7 @@ class Ac4Tests(unittest.TestCase):
         output, tags = self.root / '成品.mp4', self.root / 'tags.m4a'
         udta = box(b'udta', full(b'meta', bytes(4)))
         tags.write_bytes(box(b'ftyp', b'isom' + bytes(4)) + box(b'moov', udta))
-        report = convert(self.wav, output, codec='ac4', tags=tags, start=.01, duration=.073)
+        report = convert(self.wav, output, codec='ac4', tags=tags, start=.01, duration=.073, keep_sidecars=True)
         self.assertEqual((report['encoded_channels'], report['bed_channels_preserved'], report['objects_preserved']), (12, 1, 2))
         self.assertEqual(report['encoded_objects'], 11)
         self.assertEqual(len(report['bed_object_mapping']), 9)
@@ -183,7 +183,9 @@ class Ac4Tests(unittest.TestCase):
         self.native()
         logic_fixture(self.wav, objects=56)
         output = self.root / 'reduced.m4a'
+        before = set(self.root.iterdir())
         report = convert(self.wav, output, codec='ac4', spatial_reduction=True)
+        self.assertEqual(set(self.root.iterdir()) - before, {output})
         self.assertEqual((report['encoded_channels'], report['encoded_objects']), (20, 19))
         self.assertEqual(report['bed_channels_preserved'], 1)
         self.assertTrue(report['spatial_reduction']['lossy'])

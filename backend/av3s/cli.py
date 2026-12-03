@@ -32,6 +32,7 @@ def main():
             cmd.add_argument('--start', type=float, default=0)
             cmd.add_argument('--duration', type=float)
         if name == 'convert':
+            cmd.add_argument('--keep-sidecars', action='store_true', help='Also save conversion reports, original spatial metadata and reduction timelines; default writes audio only')
             cmd.add_argument('--tags', help='Copy udta tags verbatim from this M4A/MP4')
             cmd.add_argument('--encoder')
             cmd.add_argument('--ac4-encoder', help='Ac4Encode.exe override')

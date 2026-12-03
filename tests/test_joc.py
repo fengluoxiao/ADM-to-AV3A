@@ -123,7 +123,7 @@ class JocTests(unittest.TestCase):
             self.skipTest('MPEG-H component unavailable')
         source = ROOT / 'tests/fixtures/mpegh/below4-sce.mhas'
         output = self.root / '360ra.mp4'
-        report = inputs.convert_input(source, output, codec='eac3', duration=.05)
+        report = inputs.convert_input(source, output, codec='eac3', duration=.05, keep_sidecars=True)
         self.assertEqual(report['joc_mapping']['source_coordinate_system'], 'mpeg_h_unit_sphere')
         self.assertEqual(report['joc_mapping']['coordinate_conversion'], 'ITU-R BS.2127-0 section 10')
         self.assertTrue(report['joc_mapping']['lower_hemisphere_sources'])
@@ -131,6 +131,10 @@ class JocTests(unittest.TestCase):
         self.assertEqual(original['coordinate_system'], 'mpeg_h_unit_sphere')
         self.assertLess(original['objects'][0]['z'], 0)
         self.assertTrue(output.with_suffix('.source.mpegh.oam.bs').is_file())
+        clean_folder = self.root / 'audio-only'
+        clean_output = clean_folder / '360ra.mp4'
+        inputs.convert_input(source, clean_output, codec='eac3', duration=.05)
+        self.assertEqual(list(clean_folder.iterdir()), [clean_output])
 
     def test_bad_bitrate_is_rejected_before_encoding(self):
         with self.assertRaisesRegex(ValueError, '码率'):

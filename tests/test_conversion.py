@@ -98,7 +98,7 @@ class ConversionTests(unittest.TestCase):
         udta = box(b'udta', full(b'meta', b'\0' * 4))
         tag_source = self.root / 'tags.m4a'
         tag_source.write_bytes(box(b'ftyp', b'isom' + b'\0' * 4) + box(b'moov', udta))
-        report = convert(self.wav, output, self.scene, tags=tag_source, encoder=encoder)
+        report = convert(self.wav, output, self.scene, tags=tag_source, encoder=encoder, keep_sidecars=True)
         self.assertEqual(report['objects_preserved'], 2)
         self.assertEqual(report['validation']['crc_failures'], 0)
         self.assertEqual(copy_tags(output), udta)
@@ -131,6 +131,28 @@ class ConversionTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertFalse(output.with_suffix('.conversion.json').exists())
         self.assertFalse(list(self.root.glob('*.partial')))
+
+    def test_default_conversion_publishes_only_audio_for_all_codecs(self):
+        events = []
+        for codec in ('av3a', 'ac4', 'eac3'):
+            with self.subTest(codec=codec):
+                folder = self.root / codec
+                folder.mkdir()
+                output = folder / ('result.m4a' if codec == 'av3a' else 'result.mp4')
+                convert(self.wav, output, self.scene, codec=codec, emit=lambda **e: events.append(e))
+                self.assertEqual(list(folder.iterdir()), [output])
+                self.assertEqual(events[-1]['type'], 'complete')
+                self.assertNotIn('report', events[-1])
+
+    def test_old_sidecars_do_not_block_or_change_with_audio_only_output(self):
+        output = self.root / 'result.m4a'
+        old = [output.with_suffix(s) for s in ('.conversion.json', '.source.scene.jsonl', '.reduction.npz')]
+        for path in old:
+            path.write_bytes(b'keep old attachment')
+        before = set(self.root.iterdir())
+        convert(self.wav, output, self.scene)
+        self.assertEqual(set(self.root.iterdir()) - before, {output})
+        self.assertTrue(all(p.read_bytes() == b'keep old attachment' for p in old))
 
 
 if __name__ == '__main__':

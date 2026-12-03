@@ -7,6 +7,8 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
+using Windows.Storage;
+using Windows.ApplicationModel.DataTransfer;
 using WinRT.Interop;
 
 namespace AdmToAv3s;
@@ -71,8 +73,8 @@ public sealed partial class MainWindow : Window
         }
         Ac4NativeBox.Visibility = IsAc4 ? Visibility.Visible : Visibility.Collapsed;
         ReductionBox.Visibility = IsEac3 ? Visibility.Collapsed : Visibility.Visible;
-        ReductionHelp.Text = IsEac3 ? "原生 JOC 将源场景有损编码为 15 个重建载体；负高度投影到水平层，原始空间信息和处理报告另存。"
-            : "LFE 单独保留；聚类会合并声床与对象，近似位置并调整混合增益。原始 ADM、误差与逐帧映射会另存。";
+        ReductionHelp.Text = IsEac3 ? "原生 JOC 将源场景有损编码为 15 个重建载体；负高度投影到水平层，仅保存最终音频文件。"
+            : "LFE 单独保留；聚类会合并声床与对象，近似位置并调整混合增益。仅保存最终音频文件。";
         FormatBadge.Text = IsEac3 ? "E-AC-3 JOC · MP4" : IsAc4 ? "AC-4 A-JOC · MP4" : "AUDIO VIVID · M4A";
         OutputBox.PlaceholderText = IsAc4 || IsEac3 ? "输出 .mp4 文件（也支持 .m4a，同一封装）" : "输出 .m4a 文件";
         ReductionLabel.Text = IsAc4
@@ -233,6 +235,11 @@ public sealed partial class MainWindow : Window
         FormatBox.IsEnabled = BitrateBox.IsEnabled = Ac4NativeBox.IsEnabled = false;
         CancelButton.IsEnabled = true;
         OpenButton.IsEnabled = false;
+        if (conversion)
+        {
+            completedOutput = null;
+            ResultCard.Visibility = Visibility.Collapsed;
+        }
         Notice.IsOpen = false;
         LogBox.Text = "";
         Progress.Value = 0;
@@ -281,7 +288,7 @@ public sealed partial class MainWindow : Window
                             (fits ? $"{ev.GetProperty("bitrate").GetInt32() / 1000} kbps 总码率" : $"超过当前 {capacity} 路编码容量");
                         if (ev.TryGetProperty("decoder", out var decoder))
                             SummaryText.Text += decoder.GetString() == "Ittiam/libmpegh"
-                                ? "\n360RA → MPEG-H 空间信号；固定布局馈送不代表原始创作对象，原始 OAM 另存。"
+                                ? "\n360RA → MPEG-H 空间信号；固定布局馈送不代表原始创作对象。"
                                 : "\nAtmos JOC → Cavern 对象解码；转换时自动读取空间元数据和源标签。";
                         StatusText.Text = fits ? "输入检查通过" : "输入已读取；轨道数超过编码容量";
                         if (!fits)
@@ -308,22 +315,23 @@ public sealed partial class MainWindow : Window
                     if (type == "complete")
                     {
                         completedOutput = ev.GetProperty("output").GetString();
+                        ShowCompletedFile();
                         OpenButton.IsEnabled = true;
                         Notice.Severity = InfoBarSeverity.Success;
                         Notice.Title = "转换完成";
                         bool reduced = ev.TryGetProperty("spatial_reduction", out var reduction) && reduction.GetBoolean();
                         Notice.Message = reduced
-                            ? $"已输出 {ev.GetProperty("bed_channels").GetInt32()} 路独立 LFE＋{ev.GetProperty("encoded_objects").GetInt32()} 路 JOCForge 聚类对象。非 LFE 声床与对象已合并，位置及混合增益有变化；逐帧映射、原始元数据和误差报告已保存。"
-                            : "输出音频、原始空间元数据和转换报告已保存。";
+                            ? $"已输出 {ev.GetProperty("bed_channels").GetInt32()} 路独立 LFE＋{ev.GetProperty("encoded_objects").GetInt32()} 路 JOCForge 聚类对象。非 LFE 声床与对象已合并，位置及混合增益有变化；已保存音频文件。"
+                            : "音频文件已保存。";
                         if (ev.TryGetProperty("output_codec", out var codec) && codec.GetString() == "ac4")
                         {
                             Notice.Severity = InfoBarSeverity.Warning;
-                            Notice.Message += " AC-4 A-JOC 为实验编码：对象音频经有损重建，播放器兼容性待验证；详情见转换报告。";
+                            Notice.Message += " AC-4 A-JOC 为实验编码：对象音频经有损重建，播放器兼容性待验证。";
                             if (ev.TryGetProperty("sda_structure_compatible", out var compatible) && !compatible.GetBoolean())
                                 Notice.Message += " 此输出的对象数量或声床结构超出 SDA 当前支持范围；请用兼容模式重新转换。";
                         }
                         if (ev.TryGetProperty("output_codec", out var jocCodec) && jocCodec.GetString() == "eac3")
-                            Notice.Message += " 已使用原生 5.1 JOC 编码及统一 ISO 封装；负高度折叠、增益和源标签保留详情见报告。";
+                            Notice.Message += " 已使用原生 5.1 JOC 编码及统一 ISO 封装；负高度投影到水平层，歌曲标签已保留。";
                         Notice.IsOpen = true;
                         terminalEvent = true;
                     }
@@ -374,5 +382,43 @@ public sealed partial class MainWindow : Window
             psi.ArgumentList.Add(completedOutput);
             Process.Start(psi);
         }
+    }
+
+    private void ShowCompletedFile()
+    {
+        if (completedOutput == null || !File.Exists(completedOutput)) return;
+        var file = new FileInfo(completedOutput);
+        ResultFileName.Text = file.Name;
+        ResultFileSize.Text = file.Length >= 1024 * 1024
+            ? $"{file.Length / (1024d * 1024):0.##} MB"
+            : $"{file.Length / 1024d:0.##} KB";
+        ToolTipService.SetToolTip(ResultCard, completedOutput);
+        ResultCard.Visibility = Visibility.Visible;
+    }
+
+    private async void DragCompletedFile(UIElement sender, DragStartingEventArgs args)
+    {
+        string? path = completedOutput;
+        if (path == null || !File.Exists(path))
+        {
+            args.Cancel = true;
+            ResultCard.Visibility = Visibility.Collapsed;
+            ShowError("输出文件已被移动或删除，请重新转换。");
+            return;
+        }
+        var deferral = args.GetDeferral();
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            args.Data.SetStorageItems(new IStorageItem[] { file });
+            args.Data.RequestedOperation = DataPackageOperation.Copy;
+            args.Data.Properties.Title = file.Name;
+        }
+        catch (Exception ex)
+        {
+            args.Cancel = true;
+            ShowError("无法拖出文件：" + ex.Message);
+        }
+        finally { deferral.Complete(); }
     }
 }

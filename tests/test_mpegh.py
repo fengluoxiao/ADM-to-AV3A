@@ -115,7 +115,7 @@ class MpeghTests(unittest.TestCase):
         self.assertEqual(scene.at(0)[2].z, 0)
         self.assertGreater(scene.at(0)[3].z, 0)
         if (ROOT / '.tools/bin/avs3Encoder.exe').is_file():
-            report = inputs.convert_input(FIXTURES / 'below4-sce.mhas', self.root / 'below.m4a', duration=.05)
+            report = inputs.convert_input(FIXTURES / 'below4-sce.mhas', self.root / 'below.m4a', duration=.05, keep_sidecars=True)
             self.assertEqual(report['validation']['crc_failures'], 0)
             mapped = json.loads((self.root / 'below.source.scene.jsonl').read_text(encoding='utf-8').splitlines()[0])
             self.assertAlmostEqual(mapped['objects'][0]['z'], -.5)
@@ -177,7 +177,7 @@ class MpeghTests(unittest.TestCase):
         source.write_bytes(original[:movie[1]] + box(b'free', bytes(movie[3] - movie[2]))
                            + original[movie[3]:] + box(b'moov', original[movie[2]:movie[3]] + udta))
         output = self.root / 'vivid.m4a'
-        report = inputs.convert_input(source, output, duration=.05)
+        report = inputs.convert_input(source, output, duration=.05, keep_sidecars=True)
         self.assertEqual(report['validation']['crc_failures'], 0)
         self.assertEqual(report['objects_preserved'], 4)
         self.assertEqual(copy_tags(output), udta)
@@ -188,7 +188,7 @@ class MpeghTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '--spatial-reduction'):
             inputs.convert_input(twenty, self.root / 'refused.m4a')
         self.assertFalse(list(self.root.glob('refused.*')))
-        report = inputs.convert_input(twenty, self.root / 'reduced.m4a', spatial_reduction=True)
+        report = inputs.convert_input(twenty, self.root / 'reduced.m4a', spatial_reduction=True, keep_sidecars=True)
         self.assertEqual(report['validation']['crc_failures'], 0)
         self.assertEqual(report['encoded_objects'], 15)
         self.assertTrue(report['spatial_reduction']['lossy'])

@@ -40,7 +40,7 @@ def inspect(input_path, metadata=None, codec="av3a", bitrate=768, ac4_native=Fal
 
 def convert(input_path, output_path, metadata=None, tags=None, encoder=None, start=0,
             duration=None, cancel_file=None, spatial_reduction=False, source_context=None, emit=lambda **_: None,
-            codec="av3a", bitrate=768, ac4_encoder=None, ac4_native=False, joc_encoder=None):
+            codec="av3a", bitrate=768, ac4_encoder=None, ac4_native=False, joc_encoder=None, keep_sidecars=False):
     wave, scene, info = inspect(input_path, metadata, codec, bitrate, ac4_native)
     capacity = info["encoder_capacity"]
     if codec == "ac4" and (type(bitrate) is not int or not 128 <= bitrate <= 1500):
@@ -63,8 +63,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
     if output.suffix.lower() not in allowed:
         raise ValueError('AC-4 / E-AC-3 JOC 输出扩展名必须是 .mp4 或 .m4a。' if codec in ('ac4', 'eac3') else '输出扩展名必须是 .m4a。')
     report_path = output.with_suffix('.conversion.json')
-    if output.exists() or report_path.exists():
-        raise ValueError('输出或报告文件已存在，请选择新文件名。')
+    if output.exists() or (keep_sidecars and report_path.exists()):
+        raise ValueError('输出文件已存在，请选择新文件名。')
     if not math.isfinite(start) or start < 0:
         raise ValueError('起始时间必须是非负有限数。')
     first = round(start * wave.rate)
@@ -87,32 +87,34 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
     udta = copy_tags(tags) if tags else validate_tags(wave.chunks.get(b'm4at', b''))
     source_meta = Path(metadata).read_bytes() if metadata else wave.chunks[b'axml']
     meta_suffix = '.source.scene.jsonl' if metadata and Path(metadata).suffix.lower() == '.jsonl' else '.source.adm.xml'
-    backups = [(output.with_suffix(meta_suffix), source_meta)]
-    if metadata and b'axml' in wave.chunks:
-        suffix = '.source.embedded.adm.xml' if meta_suffix == '.source.adm.xml' else '.source.adm.xml'
-        backups.append((output.with_suffix(suffix), wave.chunks[b'axml']))
-    if source_context:
-        source_context = dict(source_context)
-        imported_files = []
-        for attachment in source_context.get('metadata_files', []):
-            attachment = dict(attachment)
-            content = Path(attachment['path']).read_bytes()
-            if hashlib.sha256(content).hexdigest() != attachment['sha256']:
-                raise ValueError('导入元数据校验失败。')
-            target = output.with_suffix(attachment['suffix'])
-            backups.append((target, content))
-            attachment['path'] = str(target)
-            imported_files.append(attachment)
-        if imported_files:
-            source_context['metadata_files'] = imported_files
-        importer = source_context.get('importer', 'cavern')
-        backups.append((output.with_suffix(f'.source.{importer}.json'),
-                        (json.dumps(source_context, ensure_ascii=False, indent=2) + '\n').encode('utf-8')))
-    for kind in (b'chna', b'dbmd', b'bext', b'iXML', b'LIST'):
-        if kind in wave.chunks:
-            backups.append((output.with_suffix('.source.' + kind.decode('ascii') + '.bin'), wave.chunks[kind]))
-    if any(path.exists() or path in protected for path, _ in backups):
-        raise ValueError('元数据备份路径已存在或与输入冲突。')
+    backups = []
+    if keep_sidecars:
+        backups = [(output.with_suffix(meta_suffix), source_meta)]
+        if metadata and b'axml' in wave.chunks:
+            suffix = '.source.embedded.adm.xml' if meta_suffix == '.source.adm.xml' else '.source.adm.xml'
+            backups.append((output.with_suffix(suffix), wave.chunks[b'axml']))
+        if source_context:
+            source_context = dict(source_context)
+            imported_files = []
+            for attachment in source_context.get('metadata_files', []):
+                attachment = dict(attachment)
+                content = Path(attachment['path']).read_bytes()
+                if hashlib.sha256(content).hexdigest() != attachment['sha256']:
+                    raise ValueError('导入元数据校验失败。')
+                target = output.with_suffix(attachment['suffix'])
+                backups.append((target, content))
+                attachment['path'] = str(target)
+                imported_files.append(attachment)
+            if imported_files:
+                source_context['metadata_files'] = imported_files
+            importer = source_context.get('importer', 'cavern')
+            backups.append((output.with_suffix(f'.source.{importer}.json'),
+                            (json.dumps(source_context, ensure_ascii=False, indent=2) + '\n').encode('utf-8')))
+        for kind in (b'chna', b'dbmd', b'bext', b'iXML', b'LIST'):
+            if kind in wave.chunks:
+                backups.append((output.with_suffix('.source.' + kind.decode('ascii') + '.bin'), wave.chunks[kind]))
+        if any(path.exists() or path in protected for path, _ in backups):
+            raise ValueError('元数据备份路径已存在或与输入冲突。')
 
     def check():
         if cancel_file and Path(cancel_file).exists():
@@ -134,7 +136,9 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
             from .ac4 import compatible_scene
             scene, bed_mapping = compatible_scene(scene)
         attachments = []
-        if reduction:
+        if reduction and not keep_sidecars:
+            reduction.pop('_timeline')
+        if reduction and keep_sidecars:
             timeline_path = output.with_suffix('.reduction.npz')
             if timeline_path.exists() or timeline_path in protected:
                 raise ValueError('聚类时间线文件已存在或与输入冲突。')
@@ -270,7 +274,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
                 os.fsync(f.fileno())
             check()
             # Exclusive creation prevents overwriting a file created during encoding.
-            for target, content in backups + attachments + [(report_path, (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))]:
+            sidecars = backups + attachments + [(report_path, (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))] if keep_sidecars else []
+            for target, content in sidecars:
                 with target.open('xb') as f:
                     published.append(target)
                     f.write(content)
@@ -285,7 +290,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
             raise
         finally:
             partial.unlink(missing_ok=True)
-        emit(type='complete', progress=100, message='转换完成', output=str(output), report=str(report_path),
+        emit(type='complete', progress=100, message='转换完成', output=str(output),
+             **({'report': str(report_path)} if keep_sidecars else {}),
              spatial_reduction=bool(reduction), encoded_objects=report['encoded_objects'], output_codec=codec,
              experimental=(codec in ('ac4', 'eac3')),
              bed_channels=report['bed_channels_preserved'], **validation)

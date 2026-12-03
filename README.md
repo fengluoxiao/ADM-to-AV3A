@@ -12,7 +12,7 @@
 
 ADM / WAV＋JSONL、Atmos 和 360RA 均可经程序转换。读取最多 128 路源信号，非 LFE 声床按角色转为固定位置对象；源 LFE 单独送入编码器声床。适配器生成的 10 路基础声床用于编码器输入结构，不是额外的源音频。源增益写入 24-bit PCM，并保守预留全场景混音余量；报告记录统一增益、输入轨道和生成声床轨道。源尺寸参数未映射。
 
-360RA JSONL 标记其球面坐标系统；JOC 路径按 ITU-R BS.2127-0 第 10 节转换为 ADM 房间坐标。固定扬声器馈送保持固定位置，不能将其误称为原创作对象。负高度投影到水平层，位置每 1536 采样保持更新，存在下层折叠、时间及编码量化近似；原始 OAM 和输入空间元数据另存。导出 WAV 再编码时也保留坐标标记。旧的未标记 JSONL 会从匹配的 MPEG-H `.export.json` 自动恢复坐标类型；没有导出报告时可补充 `"coordinate_system":"mpeg_h_unit_sphere"`。普通 ADM / JSONL 默认按 ADM 坐标解释。
+360RA JSONL 标记其球面坐标系统；JOC 路径按 ITU-R BS.2127-0 第 10 节转换为 ADM 房间坐标。固定扬声器馈送保持固定位置，不能将其误称为原创作对象。负高度投影到水平层，位置每 1536 采样保持更新，存在下层折叠、时间及编码量化近似；原始 OAM 和输入空间元数据可用 `--keep-sidecars` 另存。导出 WAV 再编码时也保留坐标标记。旧的未标记 JSONL 会从匹配的 MPEG-H `.export.json` 自动恢复坐标类型；没有导出报告时可补充 `"coordinate_system":"mpeg_h_unit_sphere"`。普通 ADM / JSONL 默认按 ADM 坐标解释。
 
 封装前逐帧检查 E-AC-3 同步字、48 kHz / 5.1 配置、帧数和 CRC；写入 256 采样 priming edit，另加尾部输入余量以保留最后的源样本。歌曲、歌手、专辑、封面和歌词沿用统一标签保留流程。编码失败、取消或目标文件已存在时，不发布部分结果。独立软件解码通过不等于所有苹果设备或杜比功放均已实测；程序不会将设备验证状态写成成功。
 
@@ -23,7 +23,7 @@ ADM / WAV＋JSONL、Atmos 和 360RA 均可经程序转换。读取最多 128 路
 
 ## AC-4 A-JOC 输出（v0.5）
 
-WinUI 的“输出格式”选择 **AC-4 A-JOC**，默认保存为 `.mp4`，避免部分 iOS App 的 M4A 文件导入筛选；也接受手动指定 `.m4a`。码率可选 256 / 448 / 768 / 1500 kbps，默认 768。Atmos 和 360RA 同样可先解码对象再转入此输出。标签、源空间元数据备份、取消和不覆盖已有文件的行为与 Vivid 相同。
+WinUI 的“输出格式”选择 **AC-4 A-JOC**，默认保存为 `.mp4`，避免部分 iOS App 的 M4A 文件导入筛选；也接受手动指定 `.m4a`。码率可选 256 / 448 / 768 / 1500 kbps，默认 768。Atmos 和 360RA 同样可先解码对象再转入此输出。标签保留、取消和不覆盖已有文件的行为与 Vivid 相同，默认仅保存音频。
 
 | 模式 | 输入容量与声床处理 |
 |---|---|
@@ -57,7 +57,8 @@ WinUI 的“输出格式”选择 **AC-4 A-JOC**，默认保存为 `.mp4`，避�
 - JOCForge 空间缩减：非 LFE 声床和对象共同缩减到最多 15 个聚类对象，LFE 独立保留；默认关闭。
 - 自动从 M4A/MP4 **逐字节复制 `udta` 和 `moov/meta`**，保留歌曲名、歌手、专辑、封面、歌词、曲目序号等原有标签。先导出对象 WAV 再编码时，同样自动恢复；显式选择其他标签来源可覆盖。
 - 每次转换逐帧检查配置和 CRC；补偿 1024 采样编码延迟，并写入 M4A edit list。
-- 同时保存原始空间元数据和 JSON 转换报告。已有文件不会被覆盖。
+- 默认仅保存最终音频文件，歌曲标签和编码后的空间信息保留在音频内；不再在输出目录生成报告、原始空间元数据或聚类附件。CLI 可用 `--keep-sidecars` 显式保留诊断文件。已有文件不会被覆盖。
+- 转换成功后显示文件名、大小和可拖出的文件卡片；拖到支持文件接收的聊天窗口发送，或拖到文件夹复制。拖动传递真实文件，源文件保留。
 - Python CLI 与 WinUI 使用同一条转换链路，通过 UTF-8 JSON Lines 传递事件。
 
 ## 输入范围（Vivid 默认模式）
@@ -90,9 +91,9 @@ HOA、Matrix、其他 DirectSpeakers 布局、嵌套对象、多节目、交互�
 
 导入采用未修改的 [Cavern](https://github.com/VoidXH/Cavern) 库，作者为 [Bence Sgánetz](https://en.sbence.hu/)。Cavern 使用[自定义许可](licenses/Cavern.txt)，并非 MIT；完整条款和署名随便携包附带，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。JOC 是有损对象重建，得到的对象不等于制作阶段的原始 ADM。遇到稀疏 JOC 兼容处理时会显示提示并记录 `sparse_workaround`。
 
-导出端每 256 采样获取对象和空间状态，转换端仍按 1024 采样写入 Vivid 元数据；MP4 起始裁剪及区间截取使用连续预热、固定块缓存，保留滤波历史并准确截取 PCM。转换报告和 `.source.cavern.json` 记录组件版本、裁剪、采样间隔和兼容处理，提取的 JSONL 和 Cavern 生成的 ADM 另外备份。它们是解码后的表示，不声称复制 Atmos 的全部专有元数据。取消或失败时不发布临时导出。
+导出端每 256 采样获取对象和空间状态，转换端仍按 1024 采样写入 Vivid 元数据；MP4 起始裁剪及区间截取使用连续预热、固定块缓存，保留滤波历史并准确截取 PCM。使用 `--keep-sidecars` 时，转换报告和 `.source.cavern.json` 记录组件版本、裁剪、采样间隔和兼容处理，提取的 JSONL 和 Cavern 生成的 ADM 另外备份。它们是解码后的表示，不声称复制 Atmos 的全部专有元数据。取消或失败时不发布临时导出。
 
-AVS3 空间信息有量化：XYZ 为 8/6/4 bit，extent 为 7/5/4 bit，gain 为 7 bit、范围 0–6；动态元数据按 1024 采样帧采样。JSONL 更新按时间保持，ADM 块按其持续时间插值。原始 XML/JSONL 以及存在的 chna、dbmd、bext、iXML、LIST 块另外逐字节备份并记录 SHA-256；保留 dbmd 备份不代表 Dolby 专有渲染参数已映射进 Vivid。参考编码器内部使用 16-bit PCM，普通模式拒绝超范围 PCM；聚类模式必要时统一降低全场景增益避免削波。
+AVS3 空间信息有量化：XYZ 为 8/6/4 bit，extent 为 7/5/4 bit，gain 为 7 bit、范围 0–6；动态元数据按 1024 采样帧采样。JSONL 更新按时间保持，ADM 块按其持续时间插值。启用 `--keep-sidecars` 时，原始 XML/JSONL 以及存在的 chna、dbmd、bext、iXML、LIST 块另外逐字节备份并记录 SHA-256；保留 dbmd 备份不代表 Dolby 专有渲染参数已映射进 Vivid。参考编码器内部使用 16-bit PCM，普通模式拒绝超范围 PCM；聚类模式必要时统一降低全场景增益避免削波。
 
 M4A 里的编码 profile 是 Mixed / ObjectsOnly；声床和 LFE 由静态空间元数据路由，因此仅看帧头的工具可能把全部 16 路载体计作对象。支持对象渲染的播放器才能正确播放空间场景；“原版 Rust 解码通过”与播放器已完成对象渲染是两种验证。忽略 edit list 的裸流解码器会输出首尾填充。
 
@@ -114,9 +115,9 @@ M4A 里的编码 profile 是 Mixed / ObjectsOnly；声床和 LFE 由静态空间
 
 `scripts/build-mpegh.ps1` 构建 [Ittiam libmpegh](https://github.com/ittiam-systems/libmpegh) 固定版本 `f7ff0ac78d4d83f0b853bf2dff2ef075c92724f8`，启用 LC Level 4，保持上游源码不变。`native/mpegh` 是本项目的导出适配器：调用解码 API，保存外部渲染接口的原始 24-bit PCM，只读获取各子帧完整量化 OAM。使用内部结构的原因：该上游版本的外部 OAM writer 在部分 intra 帧没有输出 `has_obj_md` 对应的初始值，单独解析 `.bs` 会漏位置。适配器不修改解码算法、Rust 播放器或上游 PCM。
 
-导出为 24-bit 对象 WAV＋`.scene.jsonl`，不含内嵌 ADM。转换和导出都保存 `.source.mpegh.oam.jsonl`（完整量化对象状态）、`.source.mpegh.oam.bs`（上游原始外部接口）及报告；转换另存 `.source.mpegh.json`。备份包含整条源时间线，报告记录所选区间和 MP4 edit list。检查输入目前会完整解码一次，转换时再解码一次。
+导出为 24-bit 对象 WAV＋`.scene.jsonl`，不含内嵌 ADM。对象导出及启用 `--keep-sidecars` 的转换保存 `.source.mpegh.oam.jsonl`（完整量化对象状态）、`.source.mpegh.oam.bs`（上游原始外部接口）及报告；转换另存 `.source.mpegh.json`。备份包含整条源时间线，报告记录所选区间和 MP4 edit list。检查输入目前会完整解码一次，转换时再解码一次。
 
-空间映射会产生明确记录的近似：MPEG-H 正方位角向左，映射成 X 向右、Y 向前、Z 向上；全场景半径统一除以不小于 1 的最大半径，以适配 Vivid 单位空间；非等向扩散映射成三轴最大归一化值的等向 `size`。OAM 子帧按时间保持，目标仍每 1024 采样写元数据，与 MPEG-H 扬声器渲染器的增益插值不同。diffuseness、divergence、排除扇区与优先级没有等价映射，外部接口原始数据另存。上游 24-bit 外部 PCM 可能已有饱和处理；不声称恢复编码前母版、全部 MPEG-H 交互信息或 Sony 认证渲染效果。
+空间映射会产生明确记录的近似：MPEG-H 正方位角向左，映射成 X 向右、Y 向前、Z 向上；全场景半径统一除以不小于 1 的最大半径，以适配 Vivid 单位空间；非等向扩散映射成三轴最大归一化值的等向 `size`。OAM 子帧按时间保持，目标仍每 1024 采样写元数据，与 MPEG-H 扬声器渲染器的增益插值不同。diffuseness、divergence、排除扇区与优先级没有等价映射，外部接口原始数据仅在对象导出或启用 `--keep-sidecars` 时另存。上游 24-bit 外部 PCM 可能已有饱和处理；不声称恢复编码前母版、全部 MPEG-H 交互信息或 Sony 认证渲染效果。
 
 ## JOCForge 聚类（有损）
 
@@ -126,7 +127,7 @@ WinUI 中手动勾选“允许 JOCForge 聚类”，或在 CLI 传入 `--spatial
 
 为适配 Logic 动态 ADM 和 Audio Vivid，使用完整所选区间初始化种子，在每 1024 采样窗口更新特征和位置，使用 ADM Cartesian XYZ 计算距离，并在分组/增益切换时用 240 采样（5 ms）线性交叉淡化。这些是本工具的适配，不是 Dolby 官方算法，也不声称与 JOCForge 整条 E-AC-3 输出或 Dolby 编码器等价。JOCForge 的 JOC 编码器没有被打包进本工具。
 
-输出 `.conversion.json` 记录算法来源、适配点、源角色、合并/增益变化及空间误差；`.reduction.npz` 保存每帧绝对采样位置、源轨索引、目标分组、贡献增益和聚合 XYZ，可用 `numpy.load(..., allow_pickle=False)` 读取。分组索引从 0 开始，实际输出载体需加独立 LFE 数量；PCM 按报告淡化长度从上一帧系数过渡到当前系数，之后应用全局 uniform_gain。位置误差只统计非静音分析窗口起点、Vivid 量化及交叉淡化前的差异，不代表实测渲染或听感质量。
+启用 `--keep-sidecars` 时，输出 `.conversion.json` 记录算法来源、适配点、源角色、合并/增益变化及空间误差；`.reduction.npz` 保存每帧绝对采样位置、源轨索引、目标分组、贡献增益和聚合 XYZ，可用 `numpy.load(..., allow_pickle=False)` 读取。分组索引从 0 开始，实际输出载体需加独立 LFE 数量；PCM 按报告淡化长度从上一帧系数过渡到当前系数，之后应用全局 uniform_gain。位置误差只统计非静音分析窗口起点、Vivid 量化及交叉淡化前的差异，不代表实测渲染或听感质量。
 
 ## Windows 开发运行
 
@@ -184,6 +185,6 @@ JSONL 每行示例（声道顺序必须与 WAV 完全一致；坐标 X 向右、
 ./scripts/publish.ps1
 ```
 
-打包脚本会生成 `dist/ADM-to-AV3A-v0.6.0-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 / JOC 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试三个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
+打包脚本会生成 `dist/ADM-to-AV3A-v0.6.1-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 / JOC 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试三个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
 
 仓库不含私人音乐、之前转换的歌曲或外部编码器二进制。原始应用代码使用 MIT，JOCForge 移植核心使用 Apache-2.0，AC-4 原生适配器使用 GPL-3.0-or-later；外部组件各自的条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

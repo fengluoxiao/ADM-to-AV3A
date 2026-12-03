@@ -103,7 +103,7 @@ class CavernTests(unittest.TestCase):
         self.assertEqual(scene.channels, a.channels)
         self.assertTrue(any(p.gain != 1 for p in scene.at(0)))
         out = self.root / 'vivid.m4a'
-        report = convert_input(source, out, duration=.025)
+        report = convert_input(source, out, duration=.025, keep_sidecars=True)
         self.assertEqual(report['input'], str(source.resolve()))
         self.assertEqual(report['output_samples'], 1200)
         self.assertEqual(report['validation']['crc_failures'], 0)

@@ -132,7 +132,7 @@ class LogicAdmTests(unittest.TestCase):
             self.skipTest('Native encoder not built')
         logic_fixture(self.wav, objects=56)
         output = self.root / 'clustered.m4a'
-        report = convert(self.wav, output, encoder=encoder, spatial_reduction=True)
+        report = convert(self.wav, output, encoder=encoder, spatial_reduction=True, keep_sidecars=True)
         self.assertEqual(report['source']['objects'], 56)
         self.assertEqual((report['encoded_channels'], report['encoded_objects']), (16, 15))
         self.assertEqual(report['bed_channels_preserved'], 1)
