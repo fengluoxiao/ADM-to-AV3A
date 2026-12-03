@@ -38,7 +38,7 @@ WinUI 的“输出格式”选择 **AC-4 A-JOC**，默认保存为 `.mp4`，避�
 - 48 kHz，96 kbps / 载体；读取最多 128 路，编码最多 16 路。支持 2.0、5.1、7.1.2 DirectSpeakers 声床、独立对象和一个单独 LFE。
 - Logic Pro ADM：支持 `RC_` 声床标签、省略 Cartesian Z、非零跳变插值长度及一采样时间取整误差。
 - JOCForge 空间缩减：非 LFE 声床和对象共同缩减到最多 15 个聚类对象，LFE 独立保留；默认关闭。
-- 可从 M4A/MP4 **逐字节复制 `udta`**，保留其中的封面、歌词、歌名等标签。
+- 自动从 M4A/MP4 **逐字节复制 `udta` 和 `moov/meta`**，保留歌曲名、歌手、专辑、封面、歌词、曲目序号等原有标签。先导出对象 WAV 再编码时，同样自动恢复；显式选择其他标签来源可覆盖。
 - 每次转换逐帧检查配置和 CRC；补偿 1024 采样编码延迟，并写入 M4A edit list。
 - 同时保存原始空间元数据和 JSON 转换报告。已有文件不会被覆盖。
 - Python CLI 与 WinUI 使用同一条转换链路，通过 UTF-8 JSON Lines 传递事件。
@@ -64,7 +64,7 @@ HOA、Matrix、其他 DirectSpeakers 布局、嵌套对象、多节目、交互�
 
 在 WinUI 中选择已下载且可读取的 Atmos M4A，外置元数据留空，点击“检查输入”后转换即可。不需要事先准备 ADM。源 M4A 存在 `udta` 时自动复制封面、歌词和歌曲信息；选择其他标签来源可覆盖此默认行为。16 路以内的 JOC 解码结果不需要启用聚类。
 
-“单独导出空间对象 WAV＋元数据”会让你选择输出目录，使用输入文件名加 `(decoded objects).wav` 保存。转换区间设置同样生效。再次导入该 WAV 时选择同名 JSONL：它保存源增益、尺寸及 LFE 标记，优先于 Cavern 的内嵌位置 ADM。
+“单独导出空间对象 WAV＋元数据”会让你选择输出目录，使用输入文件名加 `(decoded objects).wav` 保存。转换区间设置同样生效。对象 WAV 内的 `m4at` 私有 RIFF 数据块保存源容器标签，PCM 不变；本工具再次编码时自动恢复到 M4A/MP4，不要求填写标签来源。第三方音频编辑器可能移除未知 RIFF 数据块，此时请显式选择原 M4A/MP4 作为标签来源。再次导入该 WAV 时选择同名 JSONL：它保存源增益、尺寸及 LFE 标记，优先于 Cavern 的内嵌位置 ADM。
 
 ```powershell
 ./.venv/Scripts/python.exe -m av3s.cli convert --input atmos.m4a --output vivid.m4a
@@ -167,6 +167,6 @@ JSONL 每行示例（声道顺序必须与 WAV 完全一致；坐标 X 向右、
 ./scripts/publish.ps1
 ```
 
-打包脚本会生成 `dist/ADM-to-AV3A-v0.5.2-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试两个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
+打包脚本会生成 `dist/ADM-to-AV3A-v0.5.3-win-x64-时间戳.zip`，内含 WinUI、自包含运行时、Cavern / MPEG-H 导入组件、Vivid / AC-4 编码器和 AC-4 对应源码；解压后运行 `AdmToAv3s.exe`，无需另装 Python、.NET 或 WSL。脚本使用包内运行时分别测试两个输出。AC-4 组件会重建；Cavern / MPEG-H 已存在时复用，可传 `-RebuildImporters` 重建。开发构建需要较新的 VS 2022 C++ 工具（MSVC 14.44+）、.NET SDK 及联网恢复依赖。AC-4 当前构建启用 AVX2；Vivid 编码器仍使用标量 C。GitHub Actions 会编译界面并运行真实编码测试。
 
 仓库不含私人音乐、之前转换的歌曲或外部编码器二进制。原始应用代码使用 MIT，JOCForge 移植核心使用 Apache-2.0，AC-4 原生适配器使用 GPL-3.0-or-later；外部组件各自的条款见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

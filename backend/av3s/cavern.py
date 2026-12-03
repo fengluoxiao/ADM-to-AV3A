@@ -198,6 +198,13 @@ def decode(input_path, work, metadata=None, start=0, duration=None, cavern=None,
                  length, cavern, cancel_file, emit)
     report.update(input=str(Path(input_path).resolve()), presentation=info['presentation'],
                   presentation_start_samples=first, original_samples=info['samples'])
+    if Path(input_path).suffix.lower() in MP4:
+        from .mp4 import copy_tags
+        from .waveio import append_source_tags
+        tags = copy_tags(input_path, required=False)
+        append_source_tags(wav, tags)
+        report['music_tags'] = dict(embedded_in_wav=bool(tags), bytes=len(tags),
+                                   sha256=hashlib.sha256(tags).hexdigest() if tags else None)
     if report['source']['sparse_workaround']:
         emit(type='progress', phase='decode', progress=30,
              message='Cavern 检测到稀疏 JOC，已使用上游兼容处理；对象还原可能存在近似，详情已记入报告。')

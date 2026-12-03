@@ -210,6 +210,12 @@ def decode(input_path, work, metadata=None, start=0, duration=None, mpegh=None,
     report = dict(importer='mpegh', input=str(Path(input_path).resolve()), source=info,
         presentation=info['presentation'], presentation_start_samples=first, samples=length,
         pcm_gain_baked=False, metadata_files=attachments)
+    if is_container(input_path):
+        from .waveio import append_source_tags
+        tags = copy_tags(input_path, required=False)
+        append_source_tags(wav, tags)
+        report['music_tags'] = dict(embedded_in_wav=bool(tags), bytes=len(tags),
+                                   sha256=hashlib.sha256(tags).hexdigest() if tags else None)
     return wav, scene, report
 
 

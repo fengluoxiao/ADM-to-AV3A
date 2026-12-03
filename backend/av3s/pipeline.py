@@ -76,7 +76,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
         encoder = Path(encoder or os.environ.get('AV3S_ENCODER', Path(__file__).resolve().parents[2] / '.tools/bin/avs3Encoder.exe')).resolve()
         if not encoder.is_file():
             raise ValueError('找不到参考编码器，请运行 scripts/bootstrap.ps1 或指定编码器路径。')
-    udta = copy_tags(tags)
+    from .mp4 import validate_tags
+    udta = copy_tags(tags) if tags else validate_tags(wave.chunks.get(b'm4at', b''))
     source_meta = Path(metadata).read_bytes() if metadata else wave.chunks[b'axml']
     meta_suffix = '.source.scene.jsonl' if metadata and Path(metadata).suffix.lower() == '.jsonl' else '.source.adm.xml'
     backups = [(output.with_suffix(meta_suffix), source_meta)]
@@ -241,6 +242,8 @@ def convert(input_path, output_path, metadata=None, tags=None, encoder=None, sta
         if source_context:
             report.update(input=source_context['input'], start_samples=source_context['presentation_start_samples'])
             report[source_context.get('importer', 'cavern') + '_import'] = source_context
+        report['music_tags'] = dict(source='explicit_container' if tags else 'embedded_wav' if udta else 'none',
+                                    bytes=len(udta), sha256=hashlib.sha256(udta).hexdigest() if udta else None)
         report['source_metadata_sha256'] = hashlib.sha256(source_meta).hexdigest()
         report['metadata_backups'] = [dict(path=str(path), sha256=hashlib.sha256(content).hexdigest())
                                      for path, content in backups]

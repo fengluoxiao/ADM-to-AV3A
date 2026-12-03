@@ -63,7 +63,7 @@ class Wave:
                     if w.size:
                         raise ValueError('暂不支持多个 WAV data 块。')
                     w.offset, w.size = pos, size
-                elif kind in (b'axml', b'chna', b'bext', b'LIST', b'iXML', b'dbmd'):
+                elif kind in (b'axml', b'chna', b'bext', b'LIST', b'iXML', b'dbmd', b'm4at'):
                     if size > 128 * 1024 * 1024:
                         raise ValueError('WAV 元数据块过大。')
                     w.chunks[kind] = f.read(size)
@@ -120,3 +120,42 @@ class Wave:
                 raise ValueError('chna 声道映射重复或越界。')
             result[uid] = (index - 1, ref.rstrip(b'\0').decode('ascii'))
         return result
+
+
+def append_source_tags(path, tags):
+    """Keep original MP4 tag boxes inside a newly exported WAV, without touching PCM."""
+    from .mp4 import validate_tags
+    validate_tags(tags)
+    if not tags:
+        return
+    w = Wave.open(path)
+    if b'm4at' in w.chunks:
+        raise ValueError('对象 WAV 已包含源音乐标签。')
+    with Path(path).open('r+b') as f:
+        header = f.read(12)
+        old_size = f.seek(0, 2)
+        if old_size & 1:
+            raise ValueError('WAV 数据块未按偶数字节对齐。')
+        chunk = struct.pack('<4sI', b'm4at', len(tags)) + tags + (b'\0' if len(tags) & 1 else b'')
+        new_size = old_size + len(chunk)
+        if header[:4] == b'RIFF':
+            if new_size - 8 > 0xffffffff:
+                raise ValueError('添加音乐标签后 WAV 超出 RIFF 容量。')
+            size_offset, size_format = 4, '<I'
+        else:
+            f.seek(12)
+            while True:
+                raw = f.read(8)
+                if len(raw) != 8:
+                    raise ValueError('RF64/BW64 缺少 ds64。')
+                kind, size = struct.unpack('<4sI', raw)
+                if kind == b'ds64':
+                    size_offset, size_format = f.tell(), '<Q'
+                    break
+                if size == 0xffffffff:
+                    raise ValueError('RF64/BW64 在 ds64 前出现无效长度。')
+                f.seek(size + (size & 1), 1)
+        f.seek(old_size)
+        f.write(chunk)
+        f.seek(size_offset)
+        f.write(struct.pack(size_format, new_size - 8))

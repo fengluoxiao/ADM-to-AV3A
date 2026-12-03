@@ -39,19 +39,28 @@ def atoms(data, start=0, end=None):
         start += size
 
 
-def copy_tags(path):
+def validate_tags(data):
+    if len(data) > 64 * 1024 * 1024:
+        raise ValueError('音乐标签大于 64 MiB。')
+    kinds = [a[0] for a in atoms(data)]
+    if any(k not in (b'udta', b'meta') for k in kinds) or len(kinds) != len(set(kinds)):
+        raise ValueError('音乐标签必须只包含独立的 udta / meta 盒。')
+    return data
+
+
+def copy_tags(path, *, required=True):
     if not path:
         return b''
     with open(path, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
         moov = next((a for a in atoms(data) if a[0] == b'moov'), None)
         if moov is None:
             raise ValueError('标签来源不是有效 M4A/MP4。')
-        udta = next((a for a in atoms(data, moov[2], moov[3]) if a[0] == b'udta'), None)
-        if udta is None:
+        tags = [a for a in atoms(data, moov[2], moov[3]) if a[0] in (b'udta', b'meta')]
+        if not tags and required:
             raise ValueError('标签来源没有 udta。')
-        if udta[3] - udta[1] > 64 * 1024 * 1024:
+        if sum(a[3] - a[1] for a in tags) > 64 * 1024 * 1024:
             raise ValueError('标签块大于 64 MiB。')
-        return bytes(data[udta[1]:udta[3]])
+        return validate_tags(b''.join(bytes(data[a[1]:a[3]]) for a in tags))
 
 
 class Bits:
