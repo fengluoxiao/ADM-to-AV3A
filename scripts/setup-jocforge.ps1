@@ -19,7 +19,14 @@ if ((Get-FileHash -LiteralPath "$cache/jocforge.exe" -Algorithm SHA256).Hash.ToL
     throw 'JOCForge executable checksum mismatch.'
 }
 foreach ($name in @('jocforge.exe','LICENSE','README.md','THIRD_PARTY_NOTICES.md','USAGE.txt')) {
-    Copy-Item -LiteralPath (Join-Path $cache $name) -Destination (Join-Path $destination $name) -Force
+    $sourceFile = Join-Path $cache $name
+    $destinationFile = Join-Path $destination $name
+    if ((Test-Path -LiteralPath $destinationFile) -and
+        (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash -eq
+        (Get-FileHash -LiteralPath $destinationFile -Algorithm SHA256).Hash) {
+        continue
+    }
+    Copy-Item -LiteralPath $sourceFile -Destination $destinationFile -Force
 }
 @{ version = $version; repository = 'https://github.com/chyinan/JOCForge'; archive_sha256 = $archiveHash; executable_sha256 = $binaryHash } |
     ConvertTo-Json | Set-Content "$destination/build.json" -Encoding utf8
